@@ -28,6 +28,7 @@ const ChatMessageSchema = new Schema<ChatMessageRecord>(
     timestamp: { type: String, required: true },
     provider: { type: String, enum: ["ollama", "openai"] },
     sources: { type: [SourceRefSchema], default: undefined },
+    suggestions: { type: [String], default: undefined },
     error: { type: Boolean },
   },
   { _id: false }

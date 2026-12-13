@@ -42,7 +42,8 @@ export class OpenAIProvider implements LLMProvider {
     const systemMessage = `You are a helpful assistant that answers questions strictly based on the provided document context.
 - Answer only using information from the context.
 - If the context does not contain enough information, say exactly: "I don't have enough information in the uploaded documents to answer that."
-- Be concise and factual. Do not make up information.`;
+- Be concise and factual. Do not make up information.
+- When presenting comparisons or numeric data, use Markdown tables or a fenced \`\`\`chart JSON block ({"type":"bar"|"line"|"pie","title":"...","labels":[...],"datasets":[{"label":"...","values":[...]}]}) or \`\`\`kpi JSON block ([{"label":"...","value":"...","delta":"..."}]).`;
 
     const userMessage = `CONTEXT:\n${contextBlock}\n\nQUESTION: ${prompt}`;
 
@@ -70,7 +71,7 @@ export class OpenAIProvider implements LLMProvider {
         {
           role: "system",
           content:
-            "You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses.",
+            'You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses. Use Markdown tables for tabular data, and when asked for charts/graphs/metrics, include a fenced ```chart JSON block ({"type":"bar"|"line"|"pie","title":"...","labels":[...],"datasets":[{"label":"...","values":[...]}]}) or ```kpi JSON array.',
         },
         ...recentHistory.map((m) => ({
           role: m.role as "user" | "assistant",
@@ -96,7 +97,8 @@ export class OpenAIProvider implements LLMProvider {
     const systemMessage = `You are a helpful assistant that answers questions strictly based on the provided document context.
 - Answer only using information from the context.
 - If the context does not contain enough information, say exactly: "I don't have enough information in the uploaded documents to answer that."
-- Be concise and factual. Do not make up information.`;
+- Be concise and factual. Do not make up information.
+- When presenting comparisons or numeric data, use Markdown tables or a fenced \`\`\`chart JSON block ({"type":"bar"|"line"|"pie","title":"...","labels":[...],"datasets":[{"label":"...","values":[...]}]}) or \`\`\`kpi JSON block ([{"label":"...","value":"...","delta":"..."}]).`;
 
     const userMessage = `CONTEXT:\n${contextBlock}\n\nQUESTION: ${prompt}`;
 
@@ -134,7 +136,7 @@ export class OpenAIProvider implements LLMProvider {
         {
           role: "system",
           content:
-            "You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses.",
+            'You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses. Use Markdown tables for tabular data, and when asked for charts/graphs/metrics, include a fenced ```chart JSON block ({"type":"bar"|"line"|"pie","title":"...","labels":[...],"datasets":[{"label":"...","values":[...]}]}) or ```kpi JSON array.',
         },
         ...recentHistory.map((m) => ({
           role: m.role as "user" | "assistant",

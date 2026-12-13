@@ -31,7 +31,7 @@ export class OllamaProvider implements LLMProvider {
 
   constructor() {
     this.baseUrl = process.env.OLLAMA_BASE_URL ?? "http://localhost:11434";
-    this.chatModel = process.env.OLLAMA_CHAT_MODEL ?? "llama3.1";
+    this.chatModel = process.env.OLLAMA_CHAT_MODEL ?? "qwen2.5:7b";
     this.embedModel = process.env.OLLAMA_EMBED_MODEL ?? "nomic-embed-text";
   }
 
@@ -95,8 +95,7 @@ export class OllamaProvider implements LLMProvider {
     prompt: string,
     history: ChatHistoryItem[] = []
   ): Promise<string> {
-    const systemPrompt =
-      "You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses.";
+    const systemPrompt = GENERAL_SYSTEM_PROMPT;
 
     const recentHistory = history.slice(-12);
     const messages = [
@@ -197,8 +196,7 @@ export class OllamaProvider implements LLMProvider {
     history: ChatHistoryItem[],
     onToken: (token: string) => void
   ): Promise<string> {
-    const systemPrompt =
-      "You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses.";
+    const systemPrompt = GENERAL_SYSTEM_PROMPT;
 
     const recentHistory = history.slice(-12);
     const messages = [
@@ -319,6 +317,18 @@ async function readOllamaNdjsonStream(
   return fullText.trim();
 }
 
+const VISUAL_FORMAT_HINT = `When presenting structured comparisons, schedules, or numeric data:
+- Prefer clean Markdown tables (| Col | Col |) for tabular data.
+- If the user asks for a chart, graph, breakdown, or trend visualization, include a fenced \`\`\`chart JSON block in this exact format:
+\`\`\`chart
+{"type":"bar","title":"Title","labels":["A","B"],"datasets":[{"label":"Series","values":[10,20]}]}
+\`\`\`
+  Supported chart types: "bar", "line", "pie".
+- If summarizing key numeric metrics, you may include a \`\`\`kpi JSON array: [{"label":"Metric","value":"42","delta":"+5%"}].`;
+
+const GENERAL_SYSTEM_PROMPT = `You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses.
+${VISUAL_FORMAT_HINT}`;
+
 function buildRAGPrompt(question: string, context: string[]): string {
   const contextBlock = context
     .map((chunk, i) => `[${i + 1}] ${chunk}`)
@@ -336,6 +346,7 @@ INSTRUCTIONS:
 - If the context does not contain enough information to answer the question, say exactly: "I don't have enough information in the uploaded documents to answer that."
 - Be concise and factual.
 - Do not make up information.
+- ${VISUAL_FORMAT_HINT}
 
 ANSWER:`;
 }

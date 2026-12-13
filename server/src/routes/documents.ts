@@ -11,6 +11,8 @@ import path from "path";
 import fs from "fs/promises";
 import { createReadStream, createWriteStream } from "fs";
 import { Chunk } from "../models/Chunk";
+import { ChatSession } from "../models/ChatSession";
+import { AutomationRun } from "../models/AutomationRun";
 import { buildOwnerFilter, getOwnerObjectId } from "../middleware/auth";
 import { chunkText } from "../services/chunking";
 import {
@@ -22,8 +24,10 @@ import { ensureVectorSearchIndex } from "../services/vectorSearch";
 import { triggerUploadAutomations } from "../services/automationRunner";
 import { getActiveProvider } from "../providers/providerFactory";
 import type {
+  ActivityPoint,
   CompareDocumentsRequest,
   CompareDocumentsResponse,
+  DocumentAnalyticsRow,
   DocumentChunksResponse,
   DocumentListResponse,
   DocumentQuizResponse,
@@ -32,6 +36,7 @@ import type {
   UpdateDocumentMetadataRequest,
   UploadJobStatus,
   UploadResponse,
+  WorkspaceAnalyticsResponse,
 } from "../types";
 
 const router = Router();
@@ -474,6 +479,137 @@ router.get("/", async (req: Request, res: Response): Promise<void> => {
   } catch (err) {
     console.error("[documents] Error:", err);
     res.status(500).json({ error: "Failed to fetch document list." });
+  }
+});
+
+// ─── GET /api/documents/analytics ─────────────────────────────────────────────
+
+router.get("/analytics", async (req: Request, res: Response): Promise<void> => {
+  const ownerId = getOwnerObjectId(req);
+  const ownerFilter = buildOwnerFilter(ownerId);
+
+  try {
+    const [chunkDocs, chatSessions, automationRuns] = await Promise.all([
+      Chunk.find(ownerFilter, {
+        sourceFile: 1,
+        folder: 1,
+        tags: 1,
+        sourceUrl: 1,
+        text: 1,
+        uploadedAt: 1,
+      }).lean(),
+      ChatSession.find(ownerFilter, { messages: 1, createdAt: 1 }).lean(),
+      AutomationRun.find(ownerFilter, { createdAt: 1 }).lean(),
+    ]);
+
+    const docMap = new Map<
+      string,
+      {
+        sourceFile: string;
+        fileType: string;
+        folder: string;
+        tags: string[];
+        chunkCount: number;
+        wordCount: number;
+        uploadedAt: Date;
+      }
+    >();
+
+    for (const c of chunkDocs) {
+      const words = c.text.trim() ? c.text.trim().split(/\s+/).length : 0;
+      const existing = docMap.get(c.sourceFile);
+      if (existing) {
+        existing.chunkCount += 1;
+        existing.wordCount += words;
+        if (c.uploadedAt > existing.uploadedAt) {
+          existing.uploadedAt = c.uploadedAt;
+        }
+      } else {
+        const ext = c.sourceUrl
+          ? "WEB"
+          : (path.extname(c.sourceFile).slice(1).toUpperCase() || "DOC");
+        docMap.set(c.sourceFile, {
+          sourceFile: c.sourceFile,
+          fileType: ext,
+          folder: c.folder || "General",
+          tags: Array.isArray(c.tags) ? c.tags : [],
+          chunkCount: 1,
+          wordCount: words,
+          uploadedAt: c.uploadedAt,
+        });
+      }
+    }
+
+    const docRows: DocumentAnalyticsRow[] = Array.from(docMap.values())
+      .sort((a, b) => b.uploadedAt.getTime() - a.uploadedAt.getTime())
+      .map((d) => ({
+        ...d,
+        uploadedAt: d.uploadedAt.toISOString(),
+      }));
+
+    const folderMap = new Map<string, { documents: number; chunks: number }>();
+    const typeMap = new Map<string, number>();
+    let totalWords = 0;
+
+    for (const d of docRows) {
+      totalWords += d.wordCount;
+      const fEntry = folderMap.get(d.folder) ?? { documents: 0, chunks: 0 };
+      fEntry.documents += 1;
+      fEntry.chunks += d.chunkCount;
+      folderMap.set(d.folder, fEntry);
+
+      typeMap.set(d.fileType, (typeMap.get(d.fileType) ?? 0) + 1);
+    }
+
+    // 7-day activity timeline
+    const activityMap = new Map<string, ActivityPoint>();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 86_400_000);
+      const key = d.toISOString().slice(0, 10);
+      activityMap.set(key, { date: key, chats: 0, automations: 0 });
+    }
+
+    let totalMessages = 0;
+    for (const chat of chatSessions) {
+      totalMessages += Array.isArray(chat.messages) ? chat.messages.length : 0;
+      const key = chat.createdAt.toISOString().slice(0, 10);
+      const pt = activityMap.get(key);
+      if (pt) pt.chats += 1;
+    }
+
+    for (const run of automationRuns) {
+      const key = run.createdAt.toISOString().slice(0, 10);
+      const pt = activityMap.get(key);
+      if (pt) pt.automations += 1;
+    }
+
+    const response: WorkspaceAnalyticsResponse = {
+      totals: {
+        documents: docRows.length,
+        chunks: chunkDocs.length,
+        words: totalWords,
+        folders: folderMap.size,
+        chats: chatSessions.length,
+        messages: totalMessages,
+        automationRuns: automationRuns.length,
+      },
+      byFolder: Array.from(folderMap.entries()).map(([label, stats]) => ({
+        label,
+        documents: stats.documents,
+        chunks: stats.chunks,
+      })),
+      byFileType: Array.from(typeMap.entries()).map(([label, count]) => ({
+        label,
+        count,
+      })),
+      documents: docRows,
+      activity: Array.from(activityMap.values()),
+    };
+
+    res.json(response);
+  } catch (err) {
+    console.error("[documents/analytics] Error:", err);
+    res.status(500).json({ error: "Failed to load workspace analytics." });
   }
 });
 

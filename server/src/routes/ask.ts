@@ -15,6 +15,8 @@ import type {
   ChatMessageRecord,
   ChatMode,
   SourceReference,
+  SuggestionsRequest,
+  SuggestionsResponse,
 } from "../types";
 
 const router = Router();
@@ -425,5 +427,113 @@ router.post("/stream", async (req: Request, res: Response): Promise<void> => {
     res.end();
   }
 });
+
+// ─── POST /api/ask/suggestions ────────────────────────────────────────────────
+
+router.post("/suggestions", async (req: Request, res: Response): Promise<void> => {
+  const {
+    question,
+    answer,
+    mode = "rag",
+    history = [],
+    chatId,
+  } = (req.body ?? {}) as Partial<SuggestionsRequest>;
+
+  if (
+    typeof question !== "string" ||
+    !question.trim() ||
+    typeof answer !== "string" ||
+    !answer.trim()
+  ) {
+    res.status(400).json({ error: "Both question and answer are required." });
+    return;
+  }
+
+  const ownerId = getOwnerObjectId(req);
+  const resolvedMode: ChatMode = mode === "general" ? "general" : "rag";
+
+  try {
+    const provider = getActiveProvider();
+    const recentFlow = Array.isArray(history)
+      ? history
+          .slice(-4)
+          .filter(
+            (m) =>
+              m &&
+              (m.role === "user" || m.role === "assistant") &&
+              typeof m.content === "string"
+          )
+          .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content.slice(0, 220)}`)
+          .join("\n")
+      : "";
+
+    const analysisPrompt = `Analyze the conversation flow and the user's requirement, then suggest 3 concise, high-value next prompts the user is likely to ask next.
+
+Mode: ${resolvedMode === "rag" ? "Document Q&A (RAG)" : "General AI Chat"}
+${recentFlow ? `Recent conversation flow:\n${recentFlow}\n` : ""}Latest User Prompt: ${question.trim().slice(0, 400)}
+Latest Assistant Answer: ${answer.trim().slice(0, 800)}
+
+Rules:
+- Each suggestion must be a short, natural prompt under 14 words.
+- Make the 3 suggestions distinct: (1) deeper dive or clarification on the requirement, (2) practical next step / actionable follow-up, (3) related angle, comparison, or edge case.
+- Return ONLY a valid JSON array of 3 strings, with no extra text or markdown fences.
+Example: ["Can you summarize the key risks in a table?", "What are the next action steps?", "Compare this with the previous section"]`;
+
+    const raw = await provider.generateGeneralCompletion(analysisPrompt, []);
+    const suggestions = extractPromptSuggestions(raw);
+
+    // Persist suggestions onto the latest assistant message in ChatSession if available
+    if (suggestions.length > 0 && chatId && mongoose.Types.ObjectId.isValid(chatId)) {
+      const session = await ChatSession.findOne({
+        _id: chatId,
+        ...buildOwnerFilter(ownerId),
+      });
+      if (session && session.messages.length > 0) {
+        const lastMsg = session.messages[session.messages.length - 1];
+        if (lastMsg.role === "assistant") {
+          lastMsg.suggestions = suggestions;
+          await session.save();
+        }
+      }
+    }
+
+    const response: SuggestionsResponse = { suggestions };
+    res.json(response);
+  } catch (err) {
+    console.warn("[ask/suggestions] Error:", err);
+    // Suggestions are a non-blocking enhancement — return empty array cleanly
+    res.json({ suggestions: [] });
+  }
+});
+
+export function extractPromptSuggestions(raw: string): string[] {
+  const cleaned = raw
+    .replace(/```json/gi, "")
+    .replace(/```/g, "")
+    .trim();
+
+  const start = cleaned.indexOf("[");
+  const end = cleaned.lastIndexOf("]");
+  if (start !== -1 && end > start) {
+    try {
+      const arr = JSON.parse(cleaned.slice(start, end + 1)) as unknown[];
+      if (Array.isArray(arr)) {
+        const valid = arr
+          .filter((item): item is string => typeof item === "string")
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 6 && s.length <= 140);
+        if (valid.length > 0) return valid.slice(0, 3);
+      }
+    } catch {
+      // fall through to line parser
+    }
+  }
+
+  return cleaned
+    .split("\n")
+    .map((line) => line.replace(/^[-*•\d.)\s]+/, "").replace(/^["']|["']$/g, "").trim())
+    .filter((line) => line.length >= 6 && line.length <= 140)
+    .slice(0, 3);
+}
 
 export default router;

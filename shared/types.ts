@@ -87,7 +87,54 @@ export interface ChatMessageRecord {
   timestamp: string;
   provider?: LLMProviderName;
   sources?: SourceReference[];
+  suggestions?: string[];
   error?: boolean;
+}
+
+export interface SuggestionsRequest {
+  question: string;
+  answer: string;
+  mode?: ChatMode;
+  history?: ChatHistoryItem[];
+  chatId?: string;
+}
+
+export interface SuggestionsResponse {
+  suggestions: string[];
+}
+
+// ─── Analytics & Visualization ───────────────────────────────────────────────
+
+export interface DocumentAnalyticsRow {
+  sourceFile: string;
+  fileType: string;
+  folder: string;
+  tags: string[];
+  chunkCount: number;
+  wordCount: number;
+  uploadedAt: string;
+}
+
+export interface ActivityPoint {
+  date: string;
+  chats: number;
+  automations: number;
+}
+
+export interface WorkspaceAnalyticsResponse {
+  totals: {
+    documents: number;
+    chunks: number;
+    words: number;
+    folders: number;
+    chats: number;
+    messages: number;
+    automationRuns: number;
+  };
+  byFolder: Array<{ label: string; documents: number; chunks: number }>;
+  byFileType: Array<{ label: string; count: number }>;
+  documents: DocumentAnalyticsRow[];
+  activity: ActivityPoint[];
 }
 
 export interface ChatSessionSummary {
