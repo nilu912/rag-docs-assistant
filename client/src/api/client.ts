@@ -19,10 +19,13 @@ import type {
   MeResponse,
   RunAutomationResponse,
   SourceReference,
+  SuggestionsRequest,
+  SuggestionsResponse,
   UpdateAutomationRequest,
   UpdateDocumentMetadataRequest,
   UploadJobStatus,
   UploadResponse,
+  WorkspaceAnalyticsResponse,
   LLMProviderName,
 } from "../types.js";
 
@@ -367,6 +370,11 @@ export async function compareDocuments(
   return handleResponse<CompareDocumentsResponse>(res);
 }
 
+export async function getWorkspaceAnalytics(): Promise<WorkspaceAnalyticsResponse> {
+  const res = await apiFetch(`${BASE}/documents/analytics`);
+  return handleResponse<WorkspaceAnalyticsResponse>(res);
+}
+
 // ─── Q&A & Chat History ───────────────────────────────────────────────────────
 
 export async function askQuestion(payload: AskRequest): Promise<AskResponse> {
@@ -474,6 +482,17 @@ export async function askQuestionStream(
       mode: payload.mode,
     }
   );
+}
+
+export async function getFollowUpSuggestions(
+  payload: SuggestionsRequest
+): Promise<SuggestionsResponse> {
+  const res = await apiFetch(`${BASE}/ask/suggestions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return handleResponse<SuggestionsResponse>(res);
 }
 
 export async function listChats(

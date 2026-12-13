@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { AnalyticsPanel } from "./components/AnalyticsPanel.tsx";
 import { AuthModal } from "./components/AuthModal.tsx";
 import { AutomationsPanel } from "./components/AutomationsPanel.tsx";
 import { ChatHistoryPanel } from "./components/ChatHistoryPanel.tsx";
@@ -29,7 +30,7 @@ import type {
   UserProfile,
 } from "./types.js";
 
-type WorkspaceTab = "rag" | "general" | "automations";
+type WorkspaceTab = "rag" | "general" | "automations" | "analytics";
 type SidebarTab = "documents" | "history";
 
 export default function App() {
@@ -186,7 +187,7 @@ export default function App() {
   const handleNewChat = () => {
     setActiveChatId(null);
     setLoadedMessages(null);
-    if (activeTab === "automations") {
+    if (activeTab === "automations" || activeTab === "analytics") {
       setActiveTab("rag");
     }
     setMobileDrawerOpen(false);
@@ -466,6 +467,7 @@ export default function App() {
                 { id: "rag", label: "RAG Docs" },
                 { id: "general", label: "General Chat" },
                 { id: "automations", label: "Automations" },
+                { id: "analytics", label: "Analytics" },
               ] as const
             ).map((tab) => {
               const active = activeTab === tab.id;
@@ -573,6 +575,12 @@ export default function App() {
             <AutomationsPanel
               documents={documents}
               refreshSignal={automationRefreshSignal}
+            />
+          ) : activeTab === "analytics" ? (
+            <AnalyticsPanel
+              refreshSignal={automationRefreshSignal}
+              onInspectDocument={(file) => setInspectFile(file)}
+              onQuizDocument={(file) => setQuizFile(file)}
             />
           ) : (
             <ChatWindow

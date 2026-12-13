@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { askQuestionStream } from "../api/client.js";
+import { askQuestionStream, getFollowUpSuggestions } from "../api/client.js";
+import {
+  InteractiveChart,
+  InteractiveJsonBlock,
+  InteractiveTable,
+  KpiCardsBlock,
+  parseChartSpec,
+  parseKpiCards,
+  parsePipeOrCsvRows,
+} from "./RichDataViews.tsx";
 import { SourcesPanel } from "./SourcesPanel.tsx";
 import type {
   ChatHistoryItem,
@@ -66,7 +75,8 @@ function renderInline(text: string): React.ReactNode[] {
 }
 
 /**
- * Safe structured renderer for assistant text (code blocks, lists, headings, paragraphs).
+ * Safe structured renderer for assistant text (charts, KPIs, interactive tables,
+ * JSON views, code blocks, lists, headings, paragraphs).
  */
 const FormattedMessage: React.FC<{ content: string }> = ({ content }) => {
   const blocks = useMemo(() => {
@@ -87,7 +97,7 @@ const FormattedMessage: React.FC<{ content: string }> = ({ content }) => {
       }
       segments.push({
         type: "code",
-        lang: match[1] || "text",
+        lang: (match[1] || "text").toLowerCase(),
         value: match[2].replace(/\n$/, ""),
       });
       lastIndex = fenceRegex.lastIndex;
@@ -103,6 +113,32 @@ const FormattedMessage: React.FC<{ content: string }> = ({ content }) => {
     <div className="space-y-2.5 text-sm leading-relaxed text-slate-200">
       {blocks.map((block, bIdx) => {
         if (block.type === "code") {
+          if (block.lang === "chart") {
+            const spec = parseChartSpec(block.value);
+            if (spec) return <InteractiveChart key={bIdx} spec={spec} />;
+          }
+          if (block.lang === "kpi") {
+            const metrics = parseKpiCards(block.value);
+            if (metrics) return <KpiCardsBlock key={bIdx} metrics={metrics} />;
+          }
+          if (block.lang === "json") {
+            return <InteractiveJsonBlock key={bIdx} raw={block.value} />;
+          }
+          if (block.lang === "csv") {
+            const csvLines = block.value
+              .split("\n")
+              .map((l) => l.trim())
+              .filter(Boolean);
+            if (csvLines.length >= 2) {
+              const splitCsv = (line: string) =>
+                line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+              const headers = splitCsv(csvLines[0]);
+              const rows = csvLines.slice(1).map(splitCsv);
+              if (headers.length >= 2) {
+                return <InteractiveTable key={bIdx} data={{ headers, rows }} />;
+              }
+            }
+          }
           return (
             <pre
               key={bIdx}
@@ -116,6 +152,7 @@ const FormattedMessage: React.FC<{ content: string }> = ({ content }) => {
         const lines = block.value.split("\n");
         const nodes: React.ReactNode[] = [];
         let listItems: { ordered: boolean; items: string[] } | null = null;
+        let tableLines: string[] = [];
 
         const flushList = (keyPrefix: string) => {
           if (!listItems) return;
@@ -145,12 +182,35 @@ const FormattedMessage: React.FC<{ content: string }> = ({ content }) => {
           listItems = null;
         };
 
+        const flushTable = (keyPrefix: string) => {
+          if (tableLines.length === 0) return;
+          const parsed = parsePipeOrCsvRows(tableLines.join("\n"));
+          if (parsed) {
+            nodes.push(<InteractiveTable key={`${keyPrefix}-tbl`} data={parsed} />);
+          } else {
+            tableLines.forEach((tl, idx) =>
+              nodes.push(<p key={`${keyPrefix}-tp-${idx}`}>{renderInline(tl)}</p>)
+            );
+          }
+          tableLines = [];
+        };
+
         lines.forEach((rawLine, lIdx) => {
           const line = rawLine.trim();
           if (!line) {
             flushList(`${bIdx}-${lIdx}`);
+            flushTable(`${bIdx}-${lIdx}`);
             return;
           }
+
+          // Detect markdown table rows (`| a | b |`)
+          if (line.includes("|") && (line.startsWith("|") || line.split("|").length >= 3)) {
+            flushList(`${bIdx}-${lIdx}`);
+            tableLines.push(line);
+            return;
+          }
+
+          flushTable(`${bIdx}-${lIdx}`);
 
           const bulletMatch = line.match(/^[-*•]\s+(.*)$/);
           if (bulletMatch) {
@@ -192,6 +252,7 @@ const FormattedMessage: React.FC<{ content: string }> = ({ content }) => {
         });
 
         flushList(`${bIdx}-end`);
+        flushTable(`${bIdx}-tbl-end`);
         return <React.Fragment key={bIdx}>{nodes}</React.Fragment>;
       })}
     </div>
@@ -226,6 +287,7 @@ export const ChatWindow: React.FC<Props> = ({
   const [scopeSelection, setScopeSelection] = useState("");
   const [loading, setLoading] = useState(false);
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
+  const [suggestingMsgId, setSuggestingMsgId] = useState<string | null>(null);
   const [thinkingStage, setThinkingStage] = useState<string>("Thinking…");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
@@ -434,6 +496,32 @@ export const ChatWindow: React.FC<Props> = ({
       if (data.chatId) {
         setChatIdByMode((prev) => ({ ...prev, [currentMode]: data.chatId! }));
         onChatSaved(data.chatId, currentMode);
+      }
+
+      const finalAnswer = data.answer.trim();
+      if (finalAnswer && !finalAnswer.startsWith("No documents have been uploaded yet")) {
+        setSuggestingMsgId(assistantId);
+        void getFollowUpSuggestions({
+          question,
+          answer: finalAnswer,
+          mode: currentMode,
+          history: priorHistory,
+          chatId: data.chatId ?? currentChatId,
+        })
+          .then((res) => {
+            if (res.suggestions.length > 0) {
+              setMessagesByMode((prev) => ({
+                ...prev,
+                [currentMode]: prev[currentMode].map((m) =>
+                  m.id === assistantId ? { ...m, suggestions: res.suggestions } : m
+                ),
+              }));
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            setSuggestingMsgId((curr) => (curr === assistantId ? null : curr));
+          });
       }
     } catch (err) {
       const message =
@@ -893,6 +981,56 @@ export const ChatWindow: React.FC<Props> = ({
                         </div>
                       )}
                     </div>
+
+                    {/* Smart Follow-up Prompt Suggestions */}
+                    {!msg.error &&
+                      msg.id !== streamingMsgId &&
+                      (suggestingMsgId === msg.id ||
+                        (msg.suggestions && msg.suggestions.length > 0)) && (
+                        <div className="pt-1 space-y-1.5 animate-fade-up">
+                          <div className="flex items-center gap-1.5 text-[11px] text-slate-500 px-1">
+                            <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                            <span>
+                              {suggestingMsgId === msg.id
+                                ? "Analyzing flow for next prompts…"
+                                : "Suggested next prompts"}
+                            </span>
+                          </div>
+
+                          {msg.suggestions && msg.suggestions.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {msg.suggestions.map((suggestion) => (
+                                <div
+                                  key={suggestion}
+                                  className="inline-flex items-center rounded-xl bg-slate-900/85 hover:bg-slate-900 border border-slate-800 hover:border-indigo-500/40 transition-all overflow-hidden"
+                                >
+                                  <button
+                                    type="button"
+                                    disabled={loading}
+                                    onClick={() => sendMessage(suggestion)}
+                                    className="px-2.5 py-1.5 text-xs text-slate-300 hover:text-white text-left disabled:opacity-50"
+                                  >
+                                    {suggestion}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={loading}
+                                    onClick={() => {
+                                      setInput(suggestion);
+                                      textareaRef.current?.focus();
+                                    }}
+                                    title="Edit prompt in input box"
+                                    aria-label={`Edit suggested prompt: ${suggestion}`}
+                                    className="px-2 py-1.5 border-l border-slate-800 text-[11px] text-slate-500 hover:text-indigo-300 hover:bg-slate-800/70 transition-colors"
+                                  >
+                                    ✎
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                   </div>
                 </div>
               )}

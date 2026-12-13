@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { getDocumentChunks } from "../api/client.js";
+import { InteractiveTable, parsePipeOrCsvRows } from "./RichDataViews.tsx";
 import type { DocumentChunkPreview } from "../types.js";
 
 interface Props {
@@ -40,6 +41,7 @@ export const DocumentInspectorModal: React.FC<Props> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const [viewMode, setViewMode] = useState<"chunks" | "table">("chunks");
 
   useEffect(() => {
     if (!sourceFile) return;
@@ -78,6 +80,12 @@ export const DocumentInspectorModal: React.FC<Props> = ({
     return chunks.filter((c) => c.text.toLowerCase().includes(q));
   }, [chunks, search]);
 
+  const combinedTable = useMemo(() => {
+    if (chunks.length === 0) return null;
+    const joined = chunks.map((c) => c.text).join("\n");
+    return parsePipeOrCsvRows(joined);
+  }, [chunks]);
+
   if (!sourceFile) return null;
 
   const dims = chunks[0]?.embeddingDimensions ?? 0;
@@ -111,6 +119,32 @@ export const DocumentInspectorModal: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {combinedTable && (
+              <div className="inline-flex rounded-xl bg-slate-900 p-0.5 border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("chunks")}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                    viewMode === "chunks"
+                      ? "bg-indigo-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Chunks
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("table")}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                    viewMode === "table"
+                      ? "bg-indigo-600 text-white"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  Table &amp; Chart
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -162,6 +196,8 @@ export const DocumentInspectorModal: React.FC<Props> = ({
             <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-4 text-sm text-rose-200">
               {error}
             </div>
+          ) : viewMode === "table" && combinedTable ? (
+            <InteractiveTable data={combinedTable} />
           ) : filteredChunks.length === 0 ? (
             <p className="text-center text-sm text-slate-500 py-10">
               No chunks match "{search}".

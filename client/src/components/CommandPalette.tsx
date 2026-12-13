@@ -14,7 +14,7 @@ interface Props {
   onClose: () => void;
   documents: DocumentSummary[];
   chats: ChatSessionSummary[];
-  onSwitchTab: (tab: "rag" | "general" | "automations") => void;
+  onSwitchTab: (tab: "rag" | "general" | "automations" | "analytics") => void;
   onNewChat: () => void;
   onSelectChat: (chatId: string) => void;
   onInspectDocument: (sourceFile: string) => void;
@@ -75,6 +75,13 @@ export const CommandPalette: React.FC<Props> = ({
         title: "Open Automations Studio",
         subtitle: "Run workflows, upload triggers, and schedules",
         onSelect: () => onSwitchTab("automations"),
+      },
+      {
+        id: "act-analytics",
+        group: "Actions",
+        title: "Open Analytics & Graphs",
+        subtitle: "View interactive charts, word metrics, and document tables",
+        onSelect: () => onSwitchTab("analytics"),
       },
       ...(documents.length >= 2 && onCompareDocuments
         ? [

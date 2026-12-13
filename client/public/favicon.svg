@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <linearGradient id="docGrad" x1="18" y1="12" x2="46" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#E0E7FF" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app badge -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#090D16" stroke="url(#bgGrad)" stroke-width="3.5" />
+
+  <!-- Document silhouette -->
+  <path
+    d="M21 15C21 13.3431 22.3431 12 24 12H35.5L45 21.5V47C45 48.6569 43.6569 50 42 50H24C22.3431 50 21 48.6569 21 47V15Z"
+    fill="url(#docGrad)"
+  />
+  <!-- Folded corner -->
+  <path d="M35.5 12V19.5C35.5 20.6046 36.3954 21.5 37.5 21.5H45L35.5 12Z" fill="#A5B4FC" />
+
+  <!-- Document lines -->
+  <rect x="26" y="27" width="14" height="3" rx="1.5" fill="#4F46E5" />
+  <rect x="26" y="34" width="11" height="3" rx="1.5" fill="#6366F1" opacity="0.85" />
+  <rect x="26" y="41" width="8" height="3" rx="1.5" fill="#06B6D4" />
+
+  <!-- AI Sparkle badge -->
+  <circle cx="46" cy="44" r="10" fill="url(#bgGrad)" stroke="#090D16" stroke-width="2.5" />
+  <path
+    d="M46 38.2L47.3 42.7L51.8 44L47.3 45.3L46 49.8L44.7 45.3L40.2 44L44.7 42.7L46 38.2Z"
+    fill="#FFFFFF"
+  />
+</svg>
