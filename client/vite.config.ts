@@ -12,11 +12,14 @@ function guardEsbuildMapLoader(): Plugin {
     enforce: "pre",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (req.url) {
-          const [pathname, query] = req.url.split("?");
+        const request = req as unknown as { url?: string };
+        const response = res as unknown as { statusCode: number; end: () => void };
+
+        if (request.url) {
+          const [pathname, query] = request.url.split("?");
           if (/\.(m?[jt]sx?)\.map$/i.test(pathname)) {
-            res.statusCode = 404;
-            res.end();
+            response.statusCode = 404;
+            response.end();
             return;
           }
           if (query && /\.map(?:$|&)/i.test(query)) {
@@ -24,7 +27,7 @@ function guardEsbuildMapLoader(): Plugin {
               .split("&")
               .filter((part) => !/\.map$/i.test(part))
               .join("&");
-            req.url = cleanedQuery ? `${pathname}?${cleanedQuery}` : pathname;
+            request.url = cleanedQuery ? `${pathname}?${cleanedQuery}` : pathname;
           }
         }
         next();
