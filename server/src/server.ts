@@ -4,9 +4,17 @@ import cors from "cors";
 import mongoose from "mongoose";
 import path from "path";
 
+import { attachAuth } from "./middleware/auth";
+import authRouter from "./routes/auth";
+import chatsRouter from "./routes/chats";
 import documentsRouter from "./routes/documents";
 import askRouter from "./routes/ask";
 import configRouter from "./routes/config";
+import automationsRouter from "./routes/automations";
+import {
+  seedDefaultAutomationsIfEmpty,
+  startAutomationScheduler,
+} from "./services/automationRunner";
 
 const app = express();
 const PORT = Number(process.env.PORT ?? 5000);
@@ -15,18 +23,22 @@ const PORT = Number(process.env.PORT ?? 5000);
 
 app.use(
   cors({
-    origin: process.env.NODE_ENV === "production" ? false : "http://localhost:5173",
+    origin: process.env.CORS_ORIGINS, //["https://lexusnc.me", "http://localhost:5173"],
     credentials: true,
   })
 );
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: true }));
+app.use(attachAuth);
 
 // ─── API Routes ───────────────────────────────────────────────────────────────
 
+app.use("/api/auth", authRouter);
+app.use("/api/chats", chatsRouter);
 app.use("/api/documents", documentsRouter);
 app.use("/api/ask", askRouter);
 app.use("/api/config", configRouter);
+app.use("/api/automations", automationsRouter);
 
 // ─── Health check ─────────────────────────────────────────────────────────────
 
@@ -56,12 +68,14 @@ async function startServer(): Promise<void> {
   try {
     await mongoose.connect(mongoUri);
     console.log("✅  MongoDB connected");
+    await seedDefaultAutomationsIfEmpty();
+    startAutomationScheduler();
   } catch (err) {
     console.error("❌  MongoDB connection failed:", err);
     process.exit(1);
   }
 
-  app.listen(PORT, () => {
+  app.listen(PORT, "0.0.0.0", () => {
     console.log(`🚀  Server running on http://localhost:${PORT}`);
     console.log(`    LLM Provider: ${process.env.LLM_PROVIDER ?? "ollama"}`);
     console.log(`    Environment:  ${process.env.NODE_ENV ?? "development"}`);

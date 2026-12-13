@@ -1,4 +1,5 @@
 import type { LLMProvider } from "./LLMProvider";
+import type { ChatHistoryItem } from "../types";
 
 interface OllamaEmbedResponse {
   embedding: number[];
@@ -7,6 +8,13 @@ interface OllamaEmbedResponse {
 interface OllamaGenerateResponse {
   response: string;
   done: boolean;
+}
+
+interface OllamaChatResponse {
+  message?: {
+    role: string;
+    content: string;
+  };
 }
 
 /**
@@ -82,6 +90,233 @@ export class OllamaProvider implements LLMProvider {
     const data = (await res.json()) as OllamaGenerateResponse;
     return data.response.trim();
   }
+
+  async generateGeneralCompletion(
+    prompt: string,
+    history: ChatHistoryItem[] = []
+  ): Promise<string> {
+    const systemPrompt =
+      "You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses.";
+
+    const recentHistory = history.slice(-12);
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...recentHistory.map((m) => ({ role: m.role, content: m.content })),
+      { role: "user", content: prompt },
+    ];
+
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: this.chatModel,
+          messages,
+          stream: false,
+        }),
+      });
+    } catch (err) {
+      throw new Error(
+        `Ollama is not reachable at ${this.baseUrl}. Make sure "ollama serve" is running. (${String(err)})`
+      );
+    }
+
+    if (res.status === 404) {
+      // Fallback for older Ollama servers that only expose /api/generate
+      const transcript = [
+        systemPrompt,
+        ...recentHistory.map(
+          (m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`
+        ),
+        `User: ${prompt}`,
+        "Assistant:",
+      ].join("\n\n");
+
+      const genRes = await fetch(`${this.baseUrl}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: this.chatModel,
+          prompt: transcript,
+          stream: false,
+        }),
+      });
+      if (!genRes.ok) {
+        const body = await genRes.text();
+        throw new Error(`Ollama generate error ${genRes.status}: ${body}`);
+      }
+      const genData = (await genRes.json()) as OllamaGenerateResponse;
+      return genData.response.trim();
+    }
+
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`Ollama chat error ${res.status}: ${body}`);
+    }
+
+    const data = (await res.json()) as OllamaChatResponse;
+    return data.message?.content?.trim() ?? "";
+  }
+
+  async generateCompletionStream(
+    prompt: string,
+    context: string[],
+    onToken: (token: string) => void
+  ): Promise<string> {
+    const url = `${this.baseUrl}/api/generate`;
+    const fullPrompt = buildRAGPrompt(prompt, context);
+
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: this.chatModel,
+          prompt: fullPrompt,
+          stream: true,
+        }),
+      });
+    } catch (err) {
+      throw new Error(
+        `Ollama is not reachable at ${this.baseUrl}. Make sure "ollama serve" is running. (${String(err)})`
+      );
+    }
+
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`Ollama generate stream error ${res.status}: ${body}`);
+    }
+
+    return readOllamaNdjsonStream(res, "generate", onToken);
+  }
+
+  async generateGeneralCompletionStream(
+    prompt: string,
+    history: ChatHistoryItem[],
+    onToken: (token: string) => void
+  ): Promise<string> {
+    const systemPrompt =
+      "You are a knowledgeable, helpful AI assistant. Provide clear, accurate, and well-structured responses.";
+
+    const recentHistory = history.slice(-12);
+    const messages = [
+      { role: "system", content: systemPrompt },
+      ...recentHistory.map((m) => ({ role: m.role, content: m.content })),
+      { role: "user", content: prompt },
+    ];
+
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: this.chatModel,
+          messages,
+          stream: true,
+        }),
+      });
+    } catch (err) {
+      throw new Error(
+        `Ollama is not reachable at ${this.baseUrl}. Make sure "ollama serve" is running. (${String(err)})`
+      );
+    }
+
+    if (res.status === 404) {
+      const transcript = [
+        systemPrompt,
+        ...recentHistory.map(
+          (m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`
+        ),
+        `User: ${prompt}`,
+        "Assistant:",
+      ].join("\n\n");
+
+      const genRes = await fetch(`${this.baseUrl}/api/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: this.chatModel,
+          prompt: transcript,
+          stream: true,
+        }),
+      });
+      if (!genRes.ok) {
+        const body = await genRes.text();
+        throw new Error(`Ollama generate stream error ${genRes.status}: ${body}`);
+      }
+      return readOllamaNdjsonStream(genRes, "generate", onToken);
+    }
+
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`Ollama chat stream error ${res.status}: ${body}`);
+    }
+
+    return readOllamaNdjsonStream(res, "chat", onToken);
+  }
+}
+
+async function readOllamaNdjsonStream(
+  res: Response,
+  mode: "generate" | "chat",
+  onToken: (token: string) => void
+): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let fullText = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    let nlIdx: number;
+    while ((nlIdx = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, nlIdx).trim();
+      buffer = buffer.slice(nlIdx + 1);
+      if (!line) continue;
+
+      try {
+        const parsed = JSON.parse(line) as {
+          response?: string;
+          message?: { content?: string };
+        };
+        const delta =
+          mode === "generate" ? parsed.response : parsed.message?.content;
+        if (delta) {
+          fullText += delta;
+          onToken(delta);
+        }
+      } catch {
+        // Skip malformed partial line
+      }
+    }
+  }
+
+  if (buffer.trim()) {
+    try {
+      const parsed = JSON.parse(buffer.trim()) as {
+        response?: string;
+        message?: { content?: string };
+      };
+      const delta =
+        mode === "generate" ? parsed.response : parsed.message?.content;
+      if (delta) {
+        fullText += delta;
+        onToken(delta);
+      }
+    } catch {
+      // ignore trailing incomplete JSON
+    }
+  }
+
+  return fullText.trim();
 }
 
 function buildRAGPrompt(question: string, context: string[]): string {
