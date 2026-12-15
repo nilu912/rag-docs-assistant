@@ -6,10 +6,10 @@ services:
     env_file:
       - ./server/.env
     environment:
-      - PORT=5000
+      - PORT=5050
       - OLLAMA_BASE_URL=http://100.113.218.127:11434
     expose:
-      - "5000"
+      - "5050"
 
   rag-frontend:
     build: ./client

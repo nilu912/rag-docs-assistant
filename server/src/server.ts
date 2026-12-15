@@ -17,13 +17,19 @@ import {
 } from "./services/automationRunner";
 
 const app = express();
-const PORT = Number(process.env.PORT ?? 5000);
+const PORT = Number(process.env.PORT ?? 5050);
 
 // ─── Middleware ───────────────────────────────────────────────────────────────
 
+const allowedOrigins = process.env.CORS_ORIGINS
+  ? process.env.CORS_ORIGINS.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  : ["https://lexusnc.me", "http://localhost:5173"];
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGINS, //["https://lexusnc.me", "http://localhost:5173"],
+    origin: allowedOrigins,
     credentials: true,
   })
 );

@@ -39,6 +39,13 @@ function guardEsbuildMapLoader(): Plugin {
 export default defineConfig({
   plugins: [guardEsbuildMapLoader(), react()],
   server: {
+    port: 5173,
     allowedHosts: ["lexusnc.me"],
+    proxy: {
+      "/api": {
+        target: "http://localhost:5050",
+        changeOrigin: true,
+      },
+    },
   },
 });

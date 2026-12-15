@@ -124,7 +124,7 @@ npm run dev:client
 ```
 
 - Frontend: [http://localhost:5173](http://localhost:5173)
-- Backend API: [http://localhost:5000/api](http://localhost:5000/api)
+- Backend API: [http://localhost:5050/api](http://localhost:5050/api)
 
 ---
 
